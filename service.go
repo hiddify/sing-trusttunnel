@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/common/ntp"
 	"github.com/sagernet/sing/common/tls"
+	sHTTP "github.com/sagernet/sing/protocol/http"
 )
 
 type HandlerEx interface {
@@ -171,7 +173,8 @@ func (s *Service) shutdownServers() error {
 }
 
 func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	username, loaded := s.verify(request)
+	authorization := requestAuthorization(request) //H
+	username, loaded := s.verify(authorization)
 	if !loaded {
 		// Though specification requires 407, this commit allow to use others.
 		// https://github.com/TrustTunnel/TrustTunnel/commit/1553e91f340ea884b4fcc775d46193aa9704b8e9
@@ -197,15 +200,15 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		}
 		conn := &serverUDPConn{
 			udpConn: udpConn{
-				httpConn: httpConn{
+				Conn: &httpConn{
 					writer:    writer,
 					flusher:   flusher,
+					body:      request.Body,
 					wrapError: wrapErrorFromContext(ctx),
-					created:   make(chan struct{}),
 				},
 			},
+			clientSources: make(map[netip.AddrPort]netip.AddrPort),
 		}
-		conn.setUp(request.Body, nil)
 		firstPacket := buf.NewPacket()
 		destination, err := conn.ReadPacket(firstPacket)
 		if err != nil {
@@ -235,14 +238,13 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 				flusher.Flush()
 			}
 			conn := &IcmpConn{
-				httpConn{
+				conn: &httpConn{
 					writer:    writer,
 					flusher:   flusher,
+					body:      request.Body,
 					wrapError: wrapErrorFromContext(ctx),
-					created:   make(chan struct{}),
 				},
 			}
-			conn.setUp(request.Body, nil)
 			done := make(chan struct{})
 			s.icmpHandler.NewICMPConnection(ctx, conn, N.OnceClose(func(it error) {
 				close(done)
@@ -261,15 +263,12 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		if isFlusher {
 			flusher.Flush()
 		}
-		conn := &tcpConn{
-			httpConn{
-				writer:    writer,
-				flusher:   flusher,
-				wrapError: wrapErrorFromContext(ctx),
-				created:   make(chan struct{}),
-			},
+		conn := &httpConn{
+			writer:    writer,
+			flusher:   flusher,
+			body:      request.Body,
+			wrapError: wrapErrorFromContext(ctx),
 		}
-		conn.setUp(request.Body, nil)
 		done := make(chan struct{})
 		s.handler.NewConnectionEx(ctx, conn, M.ParseSocksaddr(request.RemoteAddr), M.ParseSocksaddr(request.Host).Unwrap(), N.OnceClose(func(it error) {
 			close(done)
@@ -278,8 +277,8 @@ func (s *Service) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 }
 
-func (s *Service) verify(request *http.Request) (username string, loaded bool) {
-	username, password, loaded := proxyBasicAuth(request)
+func (s *Service) verify(authorization string) (username string, loaded bool) {
+	username, password, loaded := sHTTP.ParseBasicAuth(authorization)
 	if !loaded {
 		return "", false
 	}

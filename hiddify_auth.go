@@ -1,24 +1,13 @@
 package trusttunnel
 
-import (
-	"encoding/base64"
-	"net/http"
-)
+import "net/http"
 
-// The credentials go in Proxy-Authorization, as the TrustTunnel protocol has it (PROTOCOL.md 9.1)
-// and as v0.3.x sent them. 160bdc8 moved them to Authorization (request.SetBasicAuth), so this
-// client was refused by every server that follows the protocol, and its server refused their
-// clients. The server takes both: Proxy-Authorization first, then Authorization for the clients
-// of v0.4.0-beta.1.
-
-func setProxyAuthorization(request *http.Request, username, password string) {
-	request.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(username+":"+password)))
-}
-
-func proxyBasicAuth(request *http.Request) (username, password string, ok bool) {
+// requestAuthorization is the credentials of a request: Proxy-Authorization, where the
+// TrustTunnel protocol puts them (PROTOCOL.md 9.1), then Authorization, where the clients of
+// v0.4.0-beta.1 put them (160bdc8 moved them there, so Hiddify 5.9.x refused them with 403).
+func requestAuthorization(request *http.Request) string {
 	if value := request.Header.Get("Proxy-Authorization"); value != "" {
-		parse := http.Request{Header: http.Header{"Authorization": {value}}}
-		return parse.BasicAuth()
+		return value
 	}
-	return request.BasicAuth()
+	return request.Header.Get("Authorization")
 }
