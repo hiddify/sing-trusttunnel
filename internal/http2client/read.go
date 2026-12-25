@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"net"
+	"time" //H
 
 	"github.com/sagernet/sing/common/baderror"
 	"github.com/sagernet/sing/common/buf"
@@ -63,6 +64,7 @@ func (cc *clientConn) receive(frame http2.Frame) error {
 		if cc.err != nil {
 			return cc.err
 		}
+		cc.silence.heard = time.Now() //H
 		header := frame.Header()
 		id := header.StreamID
 		var stream *StreamConn

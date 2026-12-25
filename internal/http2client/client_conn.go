@@ -40,6 +40,7 @@ type clientConn struct {
 	control       []writeControl
 	writeReady    sync.Cond
 	controlSpace  sync.Cond
+	silence       hSilence //H
 }
 
 func newClientConn(conn net.Conn, closeIdle *atomic.Bool) *clientConn {
@@ -131,6 +132,7 @@ func (cc *clientConn) openStream(request Request, keepSession bool) (*StreamConn
 		cc.draining = true
 	}
 	cc.queueControl(func(w *frameWriter) error { return w.writeHeaders(stream.id, request) })
+	cc.hAsked() //H: see h_silence.go
 	return stream, nil
 }
 
@@ -157,6 +159,9 @@ func (cc *clientConn) close(err error) {
 		stream.fail(err)
 	}
 	cc.control = nil
+	if cc.silence.timer != nil { //H
+		cc.silence.timer.Stop() //H
+	} //H
 	cc.writeReady.Signal()
 	cc.controlSpace.Signal()
 	cc.access.Unlock()

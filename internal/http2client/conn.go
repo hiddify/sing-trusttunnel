@@ -177,6 +177,7 @@ func (s *StreamConn) Write(p []byte) (int, error) {
 		return 0, os.ErrDeadlineExceeded
 	default:
 	}
+	cc.hAsked() //H
 	s.pending = p
 	s.scheduleWrite()
 	cc.access.Unlock()
