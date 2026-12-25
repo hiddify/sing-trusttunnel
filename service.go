@@ -102,6 +102,7 @@ func (s *Service) Start(tcpListener net.Listener, packetConn net.PacketConn, tls
 				return ctx
 			},
 			Protocols: protocols,
+			HTTP2:     hServerHTTP2(), //H
 		}
 		listener := tcpListener
 		s.tcpListener = tcpListener
